@@ -33,10 +33,10 @@ jobs:
         include:
           - runner: ubuntu-latest
             gerbil_provider: source-host
-            gerbil_version_label: v0.19-staging
+            gerbil_version_label: v0.19-smp
           - runner: macos-26
             gerbil_provider: source-host
-            gerbil_version_label: v0.19-staging
+            gerbil_version_label: v0.19-smp
 
     steps:
       - name: Check out gerbil-bazel
@@ -130,21 +130,6 @@ jobs:
             echo "GAMBOPT=$GAMBOPT"
             echo "GERBIL_EXPECTED_VERSION_PREFIX=Gerbil ${GERBIL_SOURCE_REVISION:0:7}"
           } >> "$GITHUB_ENV"
-
-      - name: Test Darwin command substitution contracts
-        run: python3 patches/gerbil-v19-darwin/tests/test_gambuild_literal_substitution.py
-
-      - name: Test source-built Darwin static snapshot object contracts
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          fixture="$GITHUB_WORKSPACE/.data/ci-static-snapshot"
-          mkdir -p "$fixture"
-          cp patches/gerbil-v19-darwin/tests/static_snapshot_ci.c "$fixture/probe.c"
-          bash patches/gerbil-v19-darwin/tests/check_static_object_reuse.sh \
-            "$GERBIL_HOME/bin" "$fixture/receipt" "$GERBIL_HOME" "$fixture/probe.c"
-          bash patches/gerbil-v19-darwin/tests/check_static_snapshot_path_fallback.sh \
-            "$GERBIL_HOME/bin" "$fixture/path-receipt" "$CC"
 
       - name: Test multi-VM global growth and GC
         run: gxi tools/ci/multiple_vm_globals.ss

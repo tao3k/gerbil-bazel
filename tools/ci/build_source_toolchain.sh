@@ -12,38 +12,9 @@ GAMBIT_SOURCE_REVISION="${GAMBIT_SOURCE_REVISION:-$(jq -r .gambitRevision "$prof
 [[ "$GAMBIT_SOURCE_REVISION" =~ ^[0-9a-f]{40}$ ]] || exit 1
 source_dir="$GERBIL_SOURCE_DIRECTORY"
 platform="$(uname -s)"
-gerbil_patches=(patches/gerbil-v19-bio-integer-growth-upstream.patch)
-gambit_patches=(
-  patches/gambit-v19-multiple-vms-global-capacity.patch
-  patches/gambit-v19-multiple-vms-global-setup-state.patch
-)
+gerbil_patches=()
+gambit_patches=()
 multiple_vms=true
-if [[ "$platform" == Darwin ]]; then
-  gerbil_patches+=(
-    patches/gerbil-v19-ffi-release-pkey-once.patch
-    patches/gerbil-v19-darwin-aot-tools.patch
-    patches/gerbil-v19-darwin/0002-gerbil-streaming-compile-executor.patch
-    patches/gerbil-v19-darwin/0003-gerbil-darwin-executable-closure-dag.patch
-    patches/gerbil-v19-darwin/0007-gerbil-darwin-executable-runtime-object-reuse.patch
-    patches/gerbil-v19-darwin/0008-gerbil-darwin-pure-module-original-path.patch
-    patches/gerbil-v19-darwin/0010-gerbil-darwin-socket-address-contract.patch
-    patches/gerbil-v19-darwin/0011-gerbil-darwin-release-dynamic-linkage.patch
-    patches/gerbil-v19-darwin/static-reuse-helper-install.patch
-  )
-  gambit_patches+=(
-    patches/gerbil-v19-darwin/0001-gambit-darwin-posix-spawn.patch
-    patches/gerbil-v19-darwin/0004-gambit-darwin-gcc-macro-expansion.patch
-  )
-  # The locked series includes 0015-gambit-darwin-literal-build-substitution.patch.
-  # Compile the snapshot helper here; reuse remains opt-in for consumers.
-  python3 "$root/patches/gerbil-v19-darwin/tests/experiment_framework/patch_lock.py" \
-    "$root/patches/gerbil-v19-darwin/receipts/d1510-static-c-snapshot-patch-lock.json" \
-    --lock-sha256 a6c612404a9b9c6fde63e198ae25d590b814a57c5d628e6fcce203e0fdbe45a2 --performance
-  while IFS= read -r patch; do
-    gambit_patches+=("patches/gerbil-v19-darwin/$patch")
-  done < "$root/patches/gerbil-v19-darwin/static-c-snapshot-candidate.series"
-  gambit_patches+=(patches/gerbil-v19-darwin/static-snapshot-path-fallback.patch)
-fi
 
 sha256_file() { shasum -a 256 "$1" | awk '{print $1}'; }
 compiler="${CC:-gcc}"
@@ -65,8 +36,8 @@ fi
 export CC="$compiler" GERBIL_GCC="$compiler" GERBIL_BUILD_CORES="$cores"
 compiler_hash="$(sha256_file "$compiler")"
 patchset_hash="$({
-  for patch in "${gerbil_patches[@]}"; do sha256_file "$root/$patch"; done
-  for patch in "${gambit_patches[@]}"; do sha256_file "$root/$patch"; done
+  for patch in ${gerbil_patches[@]+"${gerbil_patches[@]}"}; do sha256_file "$root/$patch"; done
+  for patch in ${gambit_patches[@]+"${gambit_patches[@]}"}; do sha256_file "$root/$patch"; done
   sha256_file "$root/tools/ci/build_source_toolchain.sh"
   sha256_file "$root/tools/release/activate-gerbil.sh"
   sha256_file "$profile"
@@ -79,15 +50,10 @@ verify() {
     "$GERBIL_PREFIX/ci-source-toolchain.json" >/dev/null
   source "$GERBIL_PREFIX/activate"
   "$GERBIL_PREFIX/bin/gxi" -v 2>&1 | grep -F "Gerbil ${GERBIL_SOURCE_REVISION:0:7}"
+  [[ "$("$GERBIL_PREFIX/bin/gxi" -e '(begin (import :gerbil/runtime/system) (write (gerbil-runtime-smp?)) (newline))')" == "#t" ]]
   grep -Eq '^#define ___MULTIPLE_VMS([[:space:]]|$)' "$GERBIL_HOME/include/gambit.h"
   grep -Eq '^#define ___MULTIPLE_THREADED_VMS([[:space:]]|$)' "$GERBIL_HOME/include/gambit.h"
   awk '/^#define ___MAX_PROCESSORS / {if ($3 > 1) enabled=1} END {exit !enabled}' "$GERBIL_HOME/include/gambit.h"
-  if [[ "$platform" == Darwin ]]; then
-    grep -F 'replace_literal()' "$GERBIL_HOME/bin/gambuild-C"
-    test -x "$GERBIL_HOME/bin/gambit-file-sha256"
-    test ! -L "$GERBIL_HOME/bin/gambit-file-sha256"
-    grep -F 'bound_input_sha=' "$GERBIL_HOME/bin/gambit-static-object-reuse"
-  fi
   mkdir -p "$root/.ci/receipts"
   cp "$GERBIL_PREFIX/ci-source-toolchain.json" "$root/.ci/receipts/source-toolchain.json"
 }
@@ -102,18 +68,20 @@ case "${1:-}" in
     git -C "$source_dir" checkout --detach "$GERBIL_SOURCE_REVISION"
     git -C "$source_dir" submodule update --init --depth=1
     [[ "$(git -C "$source_dir/src/gambit" rev-parse HEAD)" == "$GAMBIT_SOURCE_REVISION" ]] || exit 1
-    for patch in "${gerbil_patches[@]}"; do
+    for patch in ${gerbil_patches[@]+"${gerbil_patches[@]}"}; do
       git -C "$source_dir" apply "$root/$patch"
     done
-    for patch in "${gambit_patches[@]}"; do
+    for patch in ${gambit_patches[@]+"${gambit_patches[@]}"}; do
       git -C "$source_dir/src/gambit" apply --check "$root/$patch"
       git -C "$source_dir/src/gambit" apply "$root/$patch"
     done
     # Dependent patches must be checked in composition, then restored before
     # configure selects the pinned submodule and the build applies them again.
-    for ((index=${#gambit_patches[@]}-1; index>=0; index--)); do
-      git -C "$source_dir/src/gambit" apply --reverse "$root/${gambit_patches[index]}"
-    done
+    if [[ ${#gambit_patches[@]} -gt 0 ]]; then
+      for ((index=${#gambit_patches[@]}-1; index>=0; index--)); do
+        git -C "$source_dir/src/gambit" apply --reverse "$root/${gambit_patches[index]}"
+      done
+    fi
     git -C "$source_dir/src/gambit" diff --exit-code
     printf 'cache_identity=%s\n' "$identity" >> "${GITHUB_OUTPUT:?}"
     ;;
@@ -132,14 +100,10 @@ case "${1:-}" in
     cd "$source_dir"
     ./configure "${args[@]}"
     [[ "$(git -C src/gambit rev-parse HEAD)" == "$GAMBIT_SOURCE_REVISION" ]] || exit 1
-    for patch in "${gambit_patches[@]}"; do
-      git -C src/gambit apply "$root/$patch"
-    done
-    if [[ "$platform" == Darwin ]]; then
-      touch src/gambit/configure
-      (cd src/gambit && ./config.status --recheck && ./config.status)
-      grep -F 'replace_literal()' src/gambit/bin/gambuild-C.unix
-    else
+    if [[ ${#gambit_patches[@]} -gt 0 ]]; then
+      for patch in "${gambit_patches[@]}"; do
+        git -C src/gambit apply "$root/$patch"
+      done
       (cd src/gambit && ./config.status)
     fi
     grep -Eq '^#define ___MULTIPLE_VMS([[:space:]]|$)' src/gambit/include/gambit.h
