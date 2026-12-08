@@ -18,6 +18,7 @@ gerbil.host(
         "Gerbil d801e7a",
         "Gerbil 1cfb032",
         "Gerbil 1c6c153",
+        "Gerbil 45a268a",
     ],
 )
 gerbil.host(
@@ -27,6 +28,7 @@ gerbil.host(
         "Gerbil d801e7a",
         "Gerbil 1cfb032",
         "Gerbil 1c6c153",
+        "Gerbil 45a268a",
     ],
     project_dependency_source_packages = ["clan"],
     project_library_relative_path = "project-library",

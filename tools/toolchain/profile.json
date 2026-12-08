@@ -1,20 +1,30 @@
 {
   "schema": 1,
-  "upstream": "https://git.cons.io/mighty-gerbils/gerbil.git",
-  "branch": "v0.19-staging",
-  "gerbilRevision": "1c6c15385979f0092574fbc2b828f3fb656319b3",
-  "gambitRevision": "7c490c3ab5b5a4238b26f4a59d8cd9fd4b085882",
-  "configure": ["--enable-march=", "--enable-single-host=0", "--enable-multiple-vms", "--enable-multiple-threaded-vms", "--enable-smp"],
+  "upstream": "https://github.com/tao3k/gerbil.git",
+  "branch": "smp",
+  "gerbilRevision": "45a268a9175578f9be9d780d36f4ab1367adaf99",
+  "gambitRevision": "3390da813bc87df9cd05912795bf47095cf8f8a4",
+  "configure": [
+    "--enable-march=",
+    "--enable-single-host=0",
+    "--enable-inline-jumps",
+    "--enable-multiple-vms",
+    "--enable-multiple-threaded-vms",
+    "--enable-smp",
+    "--enable-c-opt-rts=yes",
+    "--enable-dynamic-clib",
+    "--enable-trust-c-tco"
+  ],
   "platforms": {
     "Darwin": {
       "capability": "darwin-aarch64",
-      "buildProfile": "gcc16-arm64-aot-tools-single-host-unlimited-multiple-threaded-vms",
+      "buildProfile": "gcc16-arm64-aot-tools-single-host-unlimited-smp-multiple-threaded-vms",
       "aotTools": true,
-      "configure": ["--enable-c-opt=-O1", "--enable-c-opt-rts=yes", "--enable-gcc-opts", "--enable-inline-jumps", "--enable-dynamic-clib", "--enable-trust-c-tco"]
+      "configure": []
     },
     "Linux": {
       "capability": "linux-x86_64",
-      "buildProfile": "portable-full-single-host-unlimited-multiple-threaded-vms",
+      "buildProfile": "portable-full-single-host-unlimited-smp-multiple-threaded-vms",
       "aotTools": false,
       "configure": []
     }
