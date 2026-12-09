@@ -2,7 +2,7 @@
   "schema": 1,
   "upstream": "https://github.com/tao3k/gerbil.git",
   "branch": "smp",
-  "gerbilRevision": "45a268a9175578f9be9d780d36f4ab1367adaf99",
+  "gerbilRevision": "3cb017013a4b4a3a9518db3518350e9477d1490e",
   "gambitRevision": "3390da813bc87df9cd05912795bf47095cf8f8a4",
   "configure": [
     "--enable-march=",
