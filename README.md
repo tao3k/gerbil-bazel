@@ -239,12 +239,23 @@ not expose a second package identity/revision graph.
 `homebrew` is listed in `.bazelignore` so Bazel queries and `MODULE.bazel.lock`
 stay unaffected.
 
+- Sync `tools/toolchain/profile.json` locally to the latest `tao3k/gerbil`
+  `v0.19-staging-production` revision and its pinned `src/gambit` submodule:
+  ```bash
+  just sync-upstream
+  ```
 - Update the Homebrew formula locally from a packaged Darwin release receipt:
   ```bash
   just homebrew-sync .ci/release
   ```
-- In CI, `.github/workflows/publish-v19.yml` publishes both `linux-x86_64` and
-  `darwin-aarch64` releases from `tools/toolchain/profile.json`. When the
-  `HOMEBREW_TAP_TOKEN` repository secret is configured, the `darwin-aarch64`
-  publish job automatically updates and pushes `Formula/gerbil-scheme@0.19.rb`
-  to `tao3k/homebrew-gerbil`.
+- In CI, `.github/workflows/release.yml` (`Release Gerbil`) is the official
+  dual-platform release workflow. On a 6-hour schedule (and manual dispatch
+  with `sync_upstream=true`), it automatically checks `tao3k/gerbil`'s
+  `v0.19-staging-production` branch, updates `tools/toolchain/profile.json`
+  when a newer revision lands, builds and validates both `linux-x86_64` and
+  `darwin-aarch64` releases, publishes immutable GitHub Releases, updates
+  `tao3k/homebrew-gerbil`'s `Formula/gerbil-scheme@0.19.rb` (when
+  `HOMEBREW_TAP_TOKEN` is configured), and bumps the `homebrew/` submodule
+  pointer on `main`. Successful `CI` runs on `main` also trigger
+  `.github/workflows/release.yml` to distribute their exact validated artifacts
+  without rebuilding.

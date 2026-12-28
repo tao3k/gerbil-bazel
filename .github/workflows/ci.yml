@@ -128,7 +128,7 @@ jobs:
           {
             echo "GERBIL_HOME=$GERBIL_HOME"
             echo "GAMBOPT=$GAMBOPT"
-            echo "GERBIL_EXPECTED_VERSION_PREFIX=Gerbil ${GERBIL_SOURCE_REVISION:0:7}"
+            echo "GERBIL_EXPECTED_VERSION_PREFIX=Gerbil v0.19-${GERBIL_SOURCE_REVISION:0:7}"
           } >> "$GITHUB_ENV"
 
       - name: Test multi-VM global growth and GC

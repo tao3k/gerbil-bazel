@@ -80,7 +80,11 @@ source-package-test:
     tools/ci/test_source_package_repository.sh
 
 release-test:
+    python3 tools/ci/test_source_toolchain.py
     python3 tools/ci/test_release_toolchain.py
+
+sync-upstream:
+    python3 tools/release/sync_upstream_profile.py --profile tools/toolchain/profile.json
 
 homebrew-sync release_dir=".ci/release":
     python3 tools/release/sync_homebrew_formula.py \

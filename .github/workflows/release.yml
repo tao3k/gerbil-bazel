@@ -1,6 +1,9 @@
-name: Publish Gerbil v0.19 capability
+name: Release Gerbil
 
 on:
+  schedule:
+    # Automatically sync tao3k/gerbil production (v0.19-staging-production) and release new revisions.
+    - cron: '0 */6 * * *'
   workflow_run:
     workflows: [CI]
     branches: [main]
@@ -8,12 +11,16 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: Capability platforms
+        description: Release platforms
         default: both
         type: choice
         options: [both, linux-x86_64, darwin-aarch64]
+      sync_upstream:
+        description: Sync tools/toolchain/profile.json to the latest upstream production branch revision before releasing
+        default: true
+        type: boolean
       upstream_ref:
-        description: Optional exact revision; must match the shared profile
+        description: Optional exact 40-hex Gerbil commit SHA (overrides branch HEAD when sync_upstream is enabled)
         default: ""
         type: string
       source_run_id:
@@ -26,14 +33,16 @@ permissions:
   actions: read
 
 concurrency:
-  group: v19-publish-${{ github.event.workflow_run.head_sha || github.sha }}-${{ inputs.platform || 'both' }}
+  group: gerbil-release-${{ github.event.workflow_run.head_sha || github.ref }}-${{ inputs.platform || 'both' }}
   cancel-in-progress: false
 
 jobs:
   plan:
     if: >-
+      github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
@@ -41,11 +50,47 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       commit: ${{ steps.plan.outputs.commit }}
       source_run: ${{ steps.plan.outputs.source_run }}
+      should_release: ${{ steps.gate.outputs.should_release }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.event.workflow_run.head_sha || 'main' }}
+          fetch-depth: 0
+      - id: sync
+        if: >-
+          github.event_name == 'schedule' ||
+          (github.event_name == 'workflow_dispatch' &&
+           inputs.sync_upstream &&
+           inputs.source_run_id == '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_REF: ${{ inputs.upstream_ref }}
+        run: |
+          args=(--profile tools/toolchain/profile.json)
+          if [[ -n "${UPSTREAM_REF:-}" ]]; then
+            args+=(--gerbil-rev "$UPSTREAM_REF")
+          fi
+          python3 tools/release/sync_upstream_profile.py "${args[@]}"
+          if ! git diff --quiet -- tools/toolchain/profile.json; then
+            rev=$(jq -r .gerbilRevision tools/toolchain/profile.json)
+            gambit=$(jq -r .gambitRevision tools/toolchain/profile.json)
+            branch=$(jq -r .branch tools/toolchain/profile.json)
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add tools/toolchain/profile.json
+            git commit -m "chore(toolchain): sync ${branch} to ${rev:0:7} (gambit ${gambit:0:7})"
+            git push origin HEAD:main
+          fi
+      - id: gate
+        run: |
+          if [[ "${{ github.event_name }}" == "schedule" && "${{ steps.sync.outputs.changed }}" != "true" ]]; then
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "SCHEDULED-SYNC-NOOP (upstream production revision unchanged)"
+          else
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          fi
       - id: plan
+        if: steps.gate.outputs.should_release == 'true'
         env:
           PLATFORM: ${{ inputs.platform || 'both' }}
           UPSTREAM_REF: ${{ inputs.upstream_ref }}
@@ -53,12 +98,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/release/plan_publish.sh
 
-  publish:
+  release:
     needs: plan
+    if: needs.plan.outputs.should_release == 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    name: Publish (${{ matrix.platform }})
+    name: Release (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     steps:
@@ -119,7 +165,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_COMMIT: ${{ needs.plan.outputs.commit }}
         run: bash tools/release/publish_toolchain.sh .ci/release
-      - name: Sync Homebrew v0.19 tap formula
+      - name: Sync Homebrew tap formula
         if: matrix.platform == 'darwin-aarch64'
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -145,4 +191,25 @@ jobs:
             git -C "$tap_dir" add Formula/gerbil-scheme@0.19.rb
             git -C "$tap_dir" commit -m "feat(v0.19): update gerbil-scheme@0.19 to ${rev:0:7}"
             git -C "$tap_dir" push origin main
+          fi
+
+  sync-homebrew-submodule:
+    needs: [plan, release]
+    if: needs.plan.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: main
+          submodules: true
+      - name: Sync homebrew submodule pointer if tap updated
+        run: |
+          git submodule update --remote homebrew
+          if ! git diff --quiet -- homebrew; then
+            tap_rev=$(git -C homebrew rev-parse --short HEAD)
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add homebrew
+            git commit -m "chore(homebrew): bump submodule to ${tap_rev}"
+            git push origin HEAD:main
           fi

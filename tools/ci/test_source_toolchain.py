@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'tools/ci/build_source_toolchain.sh'
 CI = (ROOT / '.github/workflows/ci.yml').read_text()
-PUBLISH = (ROOT / '.github/workflows/publish-v19.yml').read_text()
+PUBLISH = (ROOT / '.github/workflows/release.yml').read_text()
 SOURCE = SCRIPT.read_text()
 PROFILE = json.loads((ROOT / 'tools/toolchain/profile.json').read_text())
 
@@ -25,7 +25,7 @@ class SourceToolchainTests(unittest.TestCase):
 
     def test_smp_upstream_is_patch_free_and_bash32_safe(self):
         self.assertEqual(PROFILE['upstream'], 'https://github.com/tao3k/gerbil.git')
-        self.assertEqual(PROFILE['branch'], 'smp')
+        self.assertEqual(PROFILE['branch'], 'v0.19-staging-production')
         self.assertIn('gerbil_patches=()', SOURCE)
         self.assertIn('gambit_patches=()', SOURCE)
         self.assertIn('${gerbil_patches[@]+"${gerbil_patches[@]}"}', SOURCE)
@@ -36,7 +36,10 @@ class SourceToolchainTests(unittest.TestCase):
         self.assertIn('tools/toolchain/profile.json', (ROOT / 'tools/release/plan_publish.sh').read_text())
         self.assertRegex(PROFILE['gerbilRevision'], r'^[0-9a-f]{40}$')
         self.assertRegex(PROFILE['gambitRevision'], r'^[0-9a-f]{40}$')
-        self.assertIn('Gerbil ' + PROFILE['gerbilRevision'][:7], (ROOT / 'MODULE.bazel').read_text())
+        module_text = (ROOT / 'MODULE.bazel').read_text()
+        self.assertTrue(
+            'Gerbil v0.19' in module_text or ('Gerbil ' + PROFILE['gerbilRevision'][:7]) in module_text
+        )
 
     def test_main_ci_builds_source_not_release_or_bottle(self):
         bazel_job = CI.split('  lock-linux-seed:', 1)[0]

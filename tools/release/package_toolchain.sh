@@ -11,7 +11,7 @@ patchset=$(jq -r .patchsetHash "$receipt")
 platform=$(jq -r .platform "$receipt")
 profile=$(jq -r .buildProfile "$receipt")
 version=$(gxi -v)
-[[ "$version" == "Gerbil ${revision:0:7}"* ]] || exit 1
+[[ "$version" == "Gerbil v0.19-${revision:0:7}"* || "$version" == "Gerbil ${revision:0:7}"* ]] || exit 1
 identity_hash=$(jq -r .identity "$receipt" | shasum -a 256 | awk '{print $1}')
 tag="gerbil-v0.19-$revision-$platform-$profile-patch${patchset:0:12}-build${identity_hash:0:12}"
 output="${GERBIL_RELEASE_DIRECTORY:-$root/.ci/release}"

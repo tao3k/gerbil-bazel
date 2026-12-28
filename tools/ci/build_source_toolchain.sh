@@ -49,7 +49,7 @@ verify() {
     '.identity == $identity and .multipleVms == $multipleVms and .multipleThreadedVms == true' \
     "$GERBIL_PREFIX/ci-source-toolchain.json" >/dev/null
   source "$GERBIL_PREFIX/activate"
-  "$GERBIL_PREFIX/bin/gxi" -v 2>&1 | grep -F "Gerbil ${GERBIL_SOURCE_REVISION:0:7}"
+  "$GERBIL_PREFIX/bin/gxi" -v 2>&1 | grep -F "Gerbil v0.19-${GERBIL_SOURCE_REVISION:0:7}"
   [[ "$("$GERBIL_PREFIX/bin/gxi" -e '(begin (import :gerbil/runtime/system) (write (gerbil-runtime-smp?)) (newline))')" == "#t" ]]
   grep -Eq '^#define ___MULTIPLE_VMS([[:space:]]|$)' "$GERBIL_HOME/include/gambit.h"
   grep -Eq '^#define ___MULTIPLE_THREADED_VMS([[:space:]]|$)' "$GERBIL_HOME/include/gambit.h"
@@ -91,11 +91,14 @@ case "${1:-}" in
     export GERBIL_PATH="$source_dir/ci-gerbil-path"
     export CFLAGS="-pipe${CFLAGS:+ $CFLAGS}"
     args=("--prefix=$GERBIL_PREFIX" "--with-gambit=$GAMBIT_SOURCE_REVISION"
-          "--version-string=${GERBIL_SOURCE_REVISION:0:7}")
+          "--version-string=v0.19-${GERBIL_SOURCE_REVISION:0:7}")
     while IFS= read -r flag; do args+=("$flag"); done < <(
       jq -r --arg platform "$platform" '.configure[], .platforms[$platform].configure[]' "$profile")
     if [[ $(jq -r --arg platform "$platform" '.platforms[$platform].aotTools' "$profile") == true ]]; then
+      args+=("--enable-aot-tools")
       export GERBIL_BUILD_AOT_TOOLS=yes
+    else
+      args+=("--disable-aot-tools")
     fi
     cd "$source_dir"
     ./configure "${args[@]}"

@@ -107,8 +107,12 @@ exit 99
         self.assertNotEqual(self.publish().returncode, 0)
 
     def test_workflow_is_exact_head_dual_platform_distribution(self):
-        workflow = (ROOT / '.github/workflows/publish-v19.yml').read_text()
+        self.assertFalse((ROOT / '.github/workflows/publish-v19.yml').exists())
+        workflow = (ROOT / '.github/workflows/release.yml').read_text()
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
+        self.assertIn('schedule:', workflow)
+        self.assertIn('tools/release/sync_upstream_profile.py', workflow)
+        self.assertIn('sync-homebrew-submodule:', workflow)
         self.assertIn('workflow_run:', workflow)
         self.assertIn("github.event.workflow_run.conclusion == 'success'", workflow)
         self.assertIn("github.event.workflow_run.event == 'push'", workflow)
@@ -163,7 +167,7 @@ exit 99
                 (prefix / 'bin').mkdir(parents=True)
                 (prefix / 'current/lib').mkdir(parents=True)
                 compiler = prefix / 'bin/gxi'
-                compiler.write_text('#!/bin/sh\necho "Gerbil ' + PROFILE['gerbilRevision'][:7] + ' on Gambit local"\n')
+                compiler.write_text('#!/bin/sh\necho "Gerbil v0.19-' + PROFILE['gerbilRevision'][:7] + ' on Gambit local"\n')
                 compiler.chmod(0o755)
                 (prefix / 'activate').write_text((ROOT / 'tools/release/activate-gerbil.sh').read_text())
                 receipt = dict(identity='qualified-' + system, sourceRevision=PROFILE['gerbilRevision'],
@@ -276,10 +280,91 @@ exit 99
         )
         self.assertNotEqual(denied_linux.returncode, 0)
 
-        # Verify publish-v19.yml wires Homebrew formula sync for darwin-aarch64.
-        workflow = (ROOT / '.github/workflows/publish-v19.yml').read_text()
+        # Verify release.yml wires Homebrew formula sync for darwin-aarch64.
+        workflow = (ROOT / '.github/workflows/release.yml').read_text()
         self.assertIn('tools/release/sync_homebrew_formula.py', workflow)
         self.assertIn("matrix.platform == 'darwin-aarch64'", workflow)
+
+    def test_upstream_profile_sync_tracks_production_branch_and_gambit_gitlink(self):
+        # Build a local upstream repo with a src/gambit submodule gitlink on v0.19-staging-production.
+        gambit_repo = self.directory / 'gambit-upstream'
+        gerbil_repo = self.directory / 'gerbil-upstream'
+        git_env = dict(
+            os.environ,
+            GIT_AUTHOR_NAME='Test',
+            GIT_AUTHOR_EMAIL='test@example.com',
+            GIT_COMMITTER_NAME='Test',
+            GIT_COMMITTER_EMAIL='test@example.com',
+        )
+        subprocess.run(['git', 'init', '-q', '-b', 'production', str(gambit_repo)], check=True, env=git_env)
+        (gambit_repo / 'README').write_text('gambit\n')
+        subprocess.run(['git', '-C', str(gambit_repo), 'add', 'README'], check=True, env=git_env)
+        subprocess.run(['git', '-C', str(gambit_repo), 'commit', '-q', '-m', 'init gambit'], check=True, env=git_env)
+        gambit_rev = subprocess.check_output(
+            ['git', '-C', str(gambit_repo), 'rev-parse', 'HEAD'], text=True
+        ).strip()
+
+        subprocess.run(['git', 'init', '-q', '-b', 'v0.19-staging-production', str(gerbil_repo)], check=True, env=git_env)
+        (gerbil_repo / 'README').write_text('gerbil\n')
+        subprocess.run(['git', '-C', str(gerbil_repo), 'add', 'README'], check=True, env=git_env)
+        subprocess.run(
+            ['git', '-C', str(gerbil_repo), 'update-index', '--add', '--cacheinfo',
+             f'160000,{gambit_rev},src/gambit'],
+            check=True, env=git_env,
+        )
+        subprocess.run(['git', '-C', str(gerbil_repo), 'commit', '-q', '-m', 'pin gambit'], check=True, env=git_env)
+        gerbil_rev = subprocess.check_output(
+            ['git', '-C', str(gerbil_repo), 'rev-parse', 'HEAD'], text=True
+        ).strip()
+
+        profile_path = self.directory / 'profile.json'
+        profile_data = dict(PROFILE, upstream=str(gerbil_repo), branch='v0.19-staging-production',
+                            gerbilRevision='0' * 40, gambitRevision='1' * 40)
+        profile_path.write_text(json.dumps(profile_data, indent=2) + '\n')
+        gh_out = self.directory / 'sync_outputs'
+        sync = str(ROOT / 'tools/release/sync_upstream_profile.py')
+
+        # Check mode detects drift without editing.
+        drift = subprocess.run(
+            ['python3', sync, '--profile', str(profile_path), '--check'],
+            text=True, capture_output=True,
+        )
+        self.assertNotEqual(drift.returncode, 0)
+
+        # Sync updates both gerbilRevision and gambitRevision and writes GITHUB_OUTPUT.
+        updated = subprocess.run(
+            ['python3', sync, '--profile', str(profile_path)],
+            env=dict(os.environ, GITHUB_OUTPUT=str(gh_out)),
+            text=True, capture_output=True,
+        )
+        self.assertEqual(updated.returncode, 0, updated.stderr)
+        self.assertIn('UPSTREAM-PROFILE-UPDATED', updated.stdout)
+        synced = json.loads(profile_path.read_text())
+        self.assertEqual(synced['gerbilRevision'], gerbil_rev)
+        self.assertEqual(synced['gambitRevision'], gambit_rev)
+        out_map = dict(line.split('=', 1) for line in gh_out.read_text().splitlines())
+        self.assertEqual(out_map['changed'], 'true')
+        self.assertEqual(out_map['gerbil_revision'], gerbil_rev)
+        self.assertEqual(out_map['gambit_revision'], gambit_rev)
+
+        # Re-running is a no-op with changed=false.
+        gh_out.unlink()
+        noop = subprocess.run(
+            ['python3', sync, '--profile', str(profile_path)],
+            env=dict(os.environ, GITHUB_OUTPUT=str(gh_out)),
+            text=True, capture_output=True,
+        )
+        self.assertEqual(noop.returncode, 0, noop.stderr)
+        self.assertIn('UPSTREAM-PROFILE-UP-TO-DATE', noop.stdout)
+        out_map = dict(line.split('=', 1) for line in gh_out.read_text().splitlines())
+        self.assertEqual(out_map['changed'], 'false')
+
+        # Invalid explicit --gerbil-rev is rejected fail-closed.
+        bad = subprocess.run(
+            ['python3', sync, '--profile', str(profile_path), '--gerbil-rev', 'not-a-sha'],
+            text=True, capture_output=True,
+        )
+        self.assertNotEqual(bad.returncode, 0)
 
 
 if __name__ == '__main__':

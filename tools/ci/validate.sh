@@ -62,16 +62,16 @@ verify_gerbil_toolchain() {
   mkdir -p "$(dirname "$version_path")"
   "$bazel_bin" run @local_gerbil//:gxi -- --version \
     | tee "$version_path"
-  if [[ -n "${GERBIL_EXPECTED_VERSION_PREFIX:-}" ]]; then
-    grep -F "$GERBIL_EXPECTED_VERSION_PREFIX" "$version_path" >/dev/null
-  else
-    grep -E 'Gerbil (f0badc7|d801e7a|1cfb032|1c6c153|45a268a|3cb0170)' "$version_path" >/dev/null
+  local expected="${GERBIL_EXPECTED_VERSION_PREFIX:-}"
+  if [[ -z "$expected" ]]; then
+    expected="Gerbil v0.19-$(jq -r '.gerbilRevision[0:7]' tools/toolchain/profile.json)"
   fi
+  grep -F "$expected" "$version_path" >/dev/null
 }
 
 run_phase gerbil-toolchain verify_gerbil_toolchain
 gerbil_version="$(
-  grep -E 'Gerbil (f0badc7|d801e7a|1cfb032|1c6c153|45a268a|3cb0170)' .ci/gerbil-version.txt | head -n 1
+  grep -E 'Gerbil (v0\.19-)?[0-9a-f]{7}' .ci/gerbil-version.txt | head -n 1
 )"
 run_phase query "$bazel_bin" query //...
 run_phase build "$bazel_bin" build //tests/smoke:compile
