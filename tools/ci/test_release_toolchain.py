@@ -192,6 +192,95 @@ exit 99
                                         env=env, text=True, capture_output=True)
                 self.assertNotEqual(denied.returncode, 0)
 
+    def test_homebrew_submodule_and_formula_sync(self):
+        bazelignore = (ROOT / '.bazelignore').read_text().splitlines()
+        self.assertIn('homebrew', bazelignore)
+        gitmodules = (ROOT / '.gitmodules').read_text()
+        self.assertIn('path = homebrew', gitmodules)
+        self.assertIn('https://github.com/tao3k/homebrew-gerbil.git', gitmodules)
+
+        formula_src = ROOT / 'homebrew/Formula/gerbil-scheme@0.19.rb'
+        self.assertTrue(formula_src.is_file())
+        formula = self.directory / 'gerbil-scheme@0.19.rb'
+        formula.write_text(formula_src.read_text())
+
+        rev = 'deadbeef' * 5
+        patch = '1234567890ab' + '0' * 52
+        sha = 'ab' * 32
+        tag = (
+            f'gerbil-v0.19-{rev}-darwin-aarch64-'
+            f'gcc16-arm64-aot-tools-single-host-unlimited-smp-multiple-threaded-vms-'
+            f'patch{patch[:12]}-build001122334455'
+        )
+        receipt_dir = self.directory / 'darwin-release'
+        receipt_dir.mkdir()
+        receipt_path = receipt_dir / f'{tag}.json'
+        receipt = dict(
+            platform='darwin-aarch64',
+            multipleVms=True,
+            multipleThreadedVms=True,
+            sourceRevision=rev,
+            patchsetHash=patch,
+            releaseTag=tag,
+            archiveSha256=sha,
+        )
+        receipt_path.write_text(json.dumps(receipt))
+
+        sync = str(ROOT / 'tools/release/sync_homebrew_formula.py')
+        # Check mode flags drift without modifying the formula.
+        drift = subprocess.run(
+            ['python3', sync, '--release-dir', str(receipt_dir), '--formula', str(formula),
+             '--repository', 'tao3k/gerbil-bazel', '--timestamp', '20261228220000', '--check'],
+            text=True, capture_output=True,
+        )
+        self.assertNotEqual(drift.returncode, 0)
+
+        # Updating applies URL, version, sha256, and gxi -v assertion.
+        updated = subprocess.run(
+            ['python3', sync, '--release-dir', str(receipt_dir), '--formula', str(formula),
+             '--repository', 'tao3k/gerbil-bazel', '--timestamp', '20261228220000'],
+            text=True, capture_output=True,
+        )
+        self.assertEqual(updated.returncode, 0, updated.stderr)
+        self.assertIn('HOMEBREW-FORMULA-UPDATED', updated.stdout)
+        text = formula.read_text()
+        self.assertIn(f'url "https://github.com/tao3k/gerbil-bazel/releases/download/{tag}/{tag}.tar.gz"', text)
+        self.assertIn(f'version "0.19.20261228220000.{rev[:7]}.patch{patch[:12]}"', text)
+        self.assertIn(f'sha256 "{sha}"', text)
+        self.assertIn(f'assert_match "{rev[:7]}", shell_output("#{{bin}}/gxi -v 2>&1")', text)
+
+        # Re-running with a later timestamp is idempotent and preserves version.
+        idem = subprocess.run(
+            ['python3', sync, '--receipt', str(receipt_path), '--formula', str(formula),
+             '--repository', 'tao3k/gerbil-bazel', '--timestamp', '20261229999999'],
+            text=True, capture_output=True,
+        )
+        self.assertEqual(idem.returncode, 0, idem.stderr)
+        self.assertIn('HOMEBREW-FORMULA-UP-TO-DATE', idem.stdout)
+        self.assertIn('version "0.19.20261228220000.', formula.read_text())
+
+        # Check mode succeeds once synced.
+        ok_check = subprocess.run(
+            ['python3', sync, '--receipt', str(receipt_path), '--formula', str(formula),
+             '--repository', 'tao3k/gerbil-bazel', '--check'],
+            text=True, capture_output=True,
+        )
+        self.assertEqual(ok_check.returncode, 0, ok_check.stderr)
+
+        # Reject Linux receipts fail-closed.
+        receipt['platform'] = 'linux-x86_64'
+        receipt_path.write_text(json.dumps(receipt))
+        denied_linux = subprocess.run(
+            ['python3', sync, '--receipt', str(receipt_path), '--formula', str(formula)],
+            text=True, capture_output=True,
+        )
+        self.assertNotEqual(denied_linux.returncode, 0)
+
+        # Verify publish-v19.yml wires Homebrew formula sync for darwin-aarch64.
+        workflow = (ROOT / '.github/workflows/publish-v19.yml').read_text()
+        self.assertIn('tools/release/sync_homebrew_formula.py', workflow)
+        self.assertIn("matrix.platform == 'darwin-aarch64'", workflow)
+
 
 if __name__ == '__main__':
     unittest.main()

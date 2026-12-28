@@ -1,0 +1,4 @@
+[submodule "homebrew"]
+	path = homebrew
+	url = https://github.com/tao3k/homebrew-gerbil.git
+	branch = main

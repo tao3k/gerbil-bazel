@@ -229,3 +229,22 @@ dependency metadata, `gxpkg` owns package lifecycle, and `build.ss` plus
 `std/make` own compile membership, ordering, and incrementality. Bazel declares
 the source closure and dependency tree artifacts needed by the sandbox; it does
 not expose a second package identity/revision graph.
+
+## Unified Linux and macOS (Homebrew) release management
+
+`homebrew/` is a Git submodule tracking `https://github.com/tao3k/homebrew-gerbil.git`
+(`main`) so `tao3k/homebrew-gerbil` remains directly consumable via
+`brew tap tao3k/gerbil` while both Linux (`linux-x86_64`) and macOS
+(`darwin-aarch64`) toolchain releases are managed from this single repository.
+`homebrew` is listed in `.bazelignore` so Bazel queries and `MODULE.bazel.lock`
+stay unaffected.
+
+- Update the Homebrew formula locally from a packaged Darwin release receipt:
+  ```bash
+  just homebrew-sync .ci/release
+  ```
+- In CI, `.github/workflows/publish-v19.yml` publishes both `linux-x86_64` and
+  `darwin-aarch64` releases from `tools/toolchain/profile.json`. When the
+  `HOMEBREW_TAP_TOKEN` repository secret is configured, the `darwin-aarch64`
+  publish job automatically updates and pushes `Formula/gerbil-scheme@0.19.rb`
+  to `tao3k/homebrew-gerbil`.

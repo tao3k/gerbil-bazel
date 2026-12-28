@@ -78,3 +78,11 @@ auto-test:
 
 source-package-test:
     tools/ci/test_source_package_repository.sh
+
+release-test:
+    python3 tools/ci/test_release_toolchain.py
+
+homebrew-sync release_dir=".ci/release":
+    python3 tools/release/sync_homebrew_formula.py \
+      --release-dir {{ release_dir }} \
+      --formula homebrew/Formula/gerbil-scheme@0.19.rb

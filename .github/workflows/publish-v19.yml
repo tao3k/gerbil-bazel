@@ -119,3 +119,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_COMMIT: ${{ needs.plan.outputs.commit }}
         run: bash tools/release/publish_toolchain.sh .ci/release
+      - name: Sync Homebrew v0.19 tap formula
+        if: matrix.platform == 'darwin-aarch64'
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          if [[ -z "${HOMEBREW_TAP_TOKEN:-}" ]]; then
+            echo "HOMEBREW-SYNC-SKIPPED (HOMEBREW_TAP_TOKEN secret not configured)"
+            exit 0
+          fi
+          tap_dir="$RUNNER_TEMP/homebrew-gerbil"
+          rm -rf "$tap_dir"
+          git clone --branch main --depth 1 \
+            "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/tao3k/homebrew-gerbil.git" \
+            "$tap_dir"
+          python3 tools/release/sync_homebrew_formula.py \
+            --release-dir .ci/release \
+            --formula "$tap_dir/Formula/gerbil-scheme@0.19.rb" \
+            --repository "$GITHUB_REPOSITORY"
+          if ! git -C "$tap_dir" diff --quiet -- Formula/gerbil-scheme@0.19.rb; then
+            rev=$(jq -r .sourceRevision .ci/release/*.json)
+            git -C "$tap_dir" config user.name "github-actions[bot]"
+            git -C "$tap_dir" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C "$tap_dir" add Formula/gerbil-scheme@0.19.rb
+            git -C "$tap_dir" commit -m "feat(v0.19): update gerbil-scheme@0.19 to ${rev:0:7}"
+            git -C "$tap_dir" push origin main
+          fi
