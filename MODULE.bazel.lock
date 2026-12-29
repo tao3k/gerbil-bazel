@@ -192,7 +192,7 @@
     "//gerbil:extensions.bzl%gerbil": {
       "os:linux,arch:amd64": {
         "bzlTransitiveDigest": "I7NBRIvN4lOReGLUbY1i2Wqw/lLRmOg6rwMSZODxtxI=",
-        "usagesDigest": "COKukk3BOhbqLEdKPCIaKVGddkQkSEPBS6aA9oOOTF8=",
+        "usagesDigest": "Du370+gM7rsl9E2gizjoXNqwygUm1UtpU7IDDaoFHxM=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "local_gerbil": {
@@ -211,7 +211,9 @@
                 "Gerbil 1cfb032",
                 "Gerbil 1c6c153",
                 "Gerbil 45a268a",
-                "Gerbil 3cb0170"
+                "Gerbil 3cb0170",
+                "Gerbil 4c1555f",
+                "Gerbil v0.19"
               ],
               "project_library_relative_path": ".gerbil/lib",
               "tool_paths": {}
@@ -233,7 +235,9 @@
                 "Gerbil 1cfb032",
                 "Gerbil 1c6c153",
                 "Gerbil 45a268a",
-                "Gerbil 3cb0170"
+                "Gerbil 3cb0170",
+                "Gerbil 4c1555f",
+                "Gerbil v0.19"
               ],
               "project_library_relative_path": "project-library",
               "project_root_marker": "@@//tests/smoke:project-root.marker",
@@ -269,7 +273,7 @@
       },
       "os:osx,arch:aarch64": {
         "bzlTransitiveDigest": "I7NBRIvN4lOReGLUbY1i2Wqw/lLRmOg6rwMSZODxtxI=",
-        "usagesDigest": "COKukk3BOhbqLEdKPCIaKVGddkQkSEPBS6aA9oOOTF8=",
+        "usagesDigest": "Du370+gM7rsl9E2gizjoXNqwygUm1UtpU7IDDaoFHxM=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "local_gerbil": {
@@ -288,7 +292,9 @@
                 "Gerbil 1cfb032",
                 "Gerbil 1c6c153",
                 "Gerbil 45a268a",
-                "Gerbil 3cb0170"
+                "Gerbil 3cb0170",
+                "Gerbil 4c1555f",
+                "Gerbil v0.19"
               ],
               "project_library_relative_path": ".gerbil/lib",
               "tool_paths": {}
@@ -310,7 +316,9 @@
                 "Gerbil 1cfb032",
                 "Gerbil 1c6c153",
                 "Gerbil 45a268a",
-                "Gerbil 3cb0170"
+                "Gerbil 3cb0170",
+                "Gerbil 4c1555f",
+                "Gerbil v0.19"
               ],
               "project_library_relative_path": "project-library",
               "project_root_marker": "@@//tests/smoke:project-root.marker",
