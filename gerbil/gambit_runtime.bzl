@@ -125,11 +125,20 @@ producer_compiler={producer_compiler}
 producer_object_options={producer_object_options}
 producer_dynamic_options={producer_dynamic_options}
 platform_dynamic_link_options={platform_dynamic_link_options}
+runtime_options=()
+rest_args=()
+seen_non_runtime=0
 mode=dynamic
 for argument in "$@"; do
-  case "$argument" in
-    -c | -link | -obj | -exe | -dynamic) mode=${{argument#-}} ;;
-  esac
+  if (( seen_non_runtime == 0 )) && [[ $argument == -:* ]]; then
+    runtime_options+=("$argument")
+  else
+    seen_non_runtime=1
+    rest_args+=("$argument")
+    case "$argument" in
+      -c | -link | -obj | -exe | -dynamic) mode=${{argument#-}} ;;
+    esac
+  fi
 done
 gsc_options=()
 case "$mode" in
@@ -154,7 +163,7 @@ case "$mode" in
     ;;
 esac
 set +e
-"$raw_gsc" ${{gsc_options[@]+"${{gsc_options[@]}}"}} "$@"
+"$raw_gsc" ${{runtime_options[@]+"${{runtime_options[@]}}"}} ${{gsc_options[@]+"${{gsc_options[@]}}"}} ${{rest_args[@]+"${{rest_args[@]}}"}}
 status=$?
 if (( status == 0 )); then
   exit 0

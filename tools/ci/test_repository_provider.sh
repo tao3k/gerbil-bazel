@@ -75,14 +75,16 @@ if [[ -z "$archive" ]]; then
     'link_options=' \
     'mode=dynamic' \
     'probe=0' \
+    'seen_non_runtime=0' \
     'while (( $# > 0 )); do' \
     '  case "$1" in' \
-    '    -cc) compiler="$2"; shift 2 ;;' \
-    '    -cc-options) cc_options="$2"; shift 2 ;;' \
-    '    -ld-options) link_options="$2"; shift 2 ;;' \
-    '    -c | -link | -obj | -exe | -dynamic) mode="${1#-}"; shift ;;' \
-    '    --synthetic-driver-probe) probe=1; shift ;;' \
-    '    *) shift ;;' \
+    '    -:*) if (( seen_non_runtime != 0 )); then printf "improperly placed %s\\n" "$1" >&2; exit 2; fi; shift ;;' \
+    '    -cc) seen_non_runtime=1; compiler="$2"; shift 2 ;;' \
+    '    -cc-options) seen_non_runtime=1; cc_options="$2"; shift 2 ;;' \
+    '    -ld-options) seen_non_runtime=1; link_options="$2"; shift 2 ;;' \
+    '    -c | -link | -obj | -exe | -dynamic) seen_non_runtime=1; mode="${1#-}"; shift ;;' \
+    '    --synthetic-driver-probe) seen_non_runtime=1; probe=1; shift ;;' \
+    '    *) seen_non_runtime=1; shift ;;' \
     '  esac' \
     'done' \
     '[[ "$probe" == 1 ]] || exit 1' \
@@ -172,9 +174,11 @@ if [[ -z "$archive" ]]; then
         'esac' \
         'expected_dynamic_probe=$(printf "mode=dynamic\\ncompiler=%s\\nccOptions=\\nlinkOptions=%s" "$CC" "$expected_dynamic_link_options")' \
         '[[ "$("$GERBIL_GSC" --synthetic-driver-probe)" == "$expected_dynamic_probe" ]]' \
+        '[[ "$("$GERBIL_GSC" -:p1 --synthetic-driver-probe)" == "$expected_dynamic_probe" ]]' \
         '[[ "$("$GERBIL_GSC" -dynamic --synthetic-driver-probe)" == "$expected_dynamic_probe" ]]' \
         'expected_object_probe=$(printf "mode=obj\\ncompiler=%s\\nccOptions=-fPIC\\nlinkOptions=" "$CC")' \
         '[[ "$("$GERBIL_GSC" -obj --synthetic-driver-probe)" == "$expected_object_probe" ]]' \
+        '[[ "$("$GERBIL_GSC" -:p1 -obj --synthetic-driver-probe)" == "$expected_object_probe" ]]' \
         'for pass_through_mode in c link exe; do' \
         '  expected_pass_through_probe=$(printf "mode=%s\\ncompiler=\\nccOptions=\\nlinkOptions=" "$pass_through_mode")' \
         '  [[ "$("$GERBIL_GSC" "-$pass_through_mode" --synthetic-driver-probe)" == "$expected_pass_through_probe" ]]' \
