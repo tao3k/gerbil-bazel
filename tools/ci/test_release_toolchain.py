@@ -109,10 +109,19 @@ exit 99
     def test_workflow_is_exact_head_dual_platform_distribution(self):
         self.assertFalse((ROOT / '.github/workflows/publish-v19.yml').exists())
         workflow = (ROOT / '.github/workflows/release.yml').read_text()
+        sync_workflow = (ROOT / '.github/workflows/sync-upstream.yml').read_text()
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
-        self.assertIn('schedule:', workflow)
-        self.assertIn('tools/release/sync_upstream_profile.py', workflow)
-        self.assertIn('sync-homebrew-submodule:', workflow)
+        # Upstream sync runs on schedule/dispatch and opens a PR; never pushes to main.
+        self.assertIn('schedule:', sync_workflow)
+        self.assertIn('tools/release/sync_upstream_profile.py', sync_workflow)
+        self.assertIn('gh pr create --base main', sync_workflow)
+        self.assertNotIn('push origin HEAD:main', sync_workflow)
+        self.assertNotIn('push origin main', sync_workflow)
+        # Release workflow is strictly CI-gated (no schedule, no direct push to main, no rebuild bypass).
+        self.assertNotIn('schedule:', workflow)
+        self.assertNotIn('push origin HEAD:main', workflow)
+        self.assertNotIn('push origin main', workflow)
+        self.assertNotIn('build_source_toolchain.sh', workflow)
         self.assertIn('workflow_run:', workflow)
         self.assertIn("github.event.workflow_run.conclusion == 'success'", workflow)
         self.assertIn("github.event.workflow_run.event == 'push'", workflow)
@@ -122,25 +131,31 @@ exit 99
             self.assertIn(platform, workflow)
         self.assertIn('run-id: ${{ needs.plan.outputs.source_run }}', workflow)
         self.assertIn('name: v19-source-${{ runner.os }}', ci)
+        self.assertIn('submodules: true', ci)
         self.assertIn('name: v19-source-${{ matrix.os }}', workflow)
         self.assertIn('RELEASE_COMMIT: ${{ needs.plan.outputs.commit }}', workflow)
+        self.assertIn('gh pr create -R "$tap_repo" --base main', workflow)
         self.assertNotIn('./configure', workflow)
 
     def plan(self, **overrides):
+        commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+        admitted = dict(head_sha=commit, head_branch='main', conclusion='success', name='CI', event='push')
         env = dict(self.env, GITHUB_OUTPUT=str(self.directory / 'outputs'),
-                   GITHUB_REPOSITORY='tao3k/gerbil-bazel', SOURCE_RUN='', UPSTREAM_REF='')
+                   GITHUB_REPOSITORY='tao3k/gerbil-bazel', SOURCE_RUN='123',
+                   API_RUN=json.dumps(admitted), UPSTREAM_REF='')
         env.update(overrides)
         return subprocess.run([SHELL, str(ROOT / 'tools/release/plan_publish.sh')],
                               cwd=ROOT, env=env, text=True, capture_output=True)
 
-    def test_manual_plan_defaults_to_both_platforms(self):
+    def test_plan_defaults_to_both_platforms_with_verified_ci_run(self):
         result = self.plan()
         self.assertEqual(result.returncode, 0, result.stderr)
         values = dict(line.split('=', 1) for line in (self.directory / 'outputs').read_text().splitlines())
         self.assertEqual([row['platform'] for row in json.loads(values['matrix'])['include']],
                          ['linux-x86_64', 'darwin-aarch64'])
 
-    def test_manual_wrong_platform_or_revision_is_denied(self):
+    def test_plan_denies_missing_ci_run_or_wrong_platform_or_revision(self):
+        self.assertNotEqual(self.plan(SOURCE_RUN='').returncode, 0)
         self.assertNotEqual(self.plan(PLATFORM='unknown').returncode, 0)
         self.assertNotEqual(self.plan(UPSTREAM_REF='wrong').returncode, 0)
 

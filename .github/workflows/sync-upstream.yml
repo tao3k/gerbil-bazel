@@ -1,0 +1,76 @@
+name: Sync Upstream Production
+
+on:
+  schedule:
+    # Check tao3k/gerbil v0.19-staging-production every 6 hours and open a PR when a new revision lands.
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: Optional exact 40-hex Gerbil commit SHA (defaults to branch HEAD)
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstream-production
+  cancel-in-progress: false
+
+jobs:
+  sync-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.AUTO_PR_TOKEN || github.token }}
+
+      - name: Sync tools/toolchain/profile.json from upstream production branch
+        id: sync
+        env:
+          GH_TOKEN: ${{ secrets.AUTO_PR_TOKEN || github.token }}
+          UPSTREAM_REF: ${{ inputs.upstream_ref }}
+        run: |
+          args=(--profile tools/toolchain/profile.json)
+          if [[ -n "${UPSTREAM_REF:-}" ]]; then
+            args+=(--gerbil-rev "$UPSTREAM_REF")
+          fi
+          python3 tools/release/sync_upstream_profile.py "${args[@]}"
+
+      - name: Open or update pull request against main
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.AUTO_PR_TOKEN || github.token }}
+          PR_BRANCH: chore/sync-upstream-production
+          UPSTREAM_BRANCH: ${{ steps.sync.outputs.branch }}
+          GERBIL_REV: ${{ steps.sync.outputs.gerbil_revision }}
+          GAMBIT_REV: ${{ steps.sync.outputs.gambit_revision }}
+        run: |
+          short_gerbil="${GERBIL_REV:0:7}"
+          short_gambit="${GAMBIT_REV:0:7}"
+          title="chore(toolchain): sync ${UPSTREAM_BRANCH} to ${short_gerbil} (gambit ${short_gambit})"
+          body=$(printf '%s\n' \
+            "Automated upstream toolchain sync from \`tao3k/gerbil\` (\`${UPSTREAM_BRANCH}\`)." \
+            "" \
+            "- Gerbil revision: \`${GERBIL_REV}\`" \
+            "- Gambit revision: \`${GAMBIT_REV}\`" \
+            "" \
+            "Merge this PR after \`CI\` passes on both Linux and macOS to trigger \`Release Gerbil\` and publish the verified artifacts to GitHub Releases.")
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$PR_BRANCH"
+          git add tools/toolchain/profile.json
+          git commit -m "$title"
+          git push --force-with-lease origin "HEAD:refs/heads/${PR_BRANCH}"
+
+          existing_pr=$(gh pr list --state open --base main --head "$PR_BRANCH" --json number -q '.[0].number')
+          if [[ -n "$existing_pr" ]]; then
+            gh pr edit "$existing_pr" --title "$title" --body "$body"
+          else
+            gh pr create --base main --head "$PR_BRANCH" --title "$title" --body "$body"
+          fi
