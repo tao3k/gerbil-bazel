@@ -16,12 +16,14 @@ PROFILE = json.loads((ROOT / 'tools/toolchain/profile.json').read_text())
 
 
 class SourceToolchainTests(unittest.TestCase):
-    def test_release_uses_shared_source_builder(self):
+    def test_release_only_distributes_ci_validated_artifacts(self):
         self.assertNotIn('git -C src/gambit apply', PUBLISH)
         self.assertNotIn('./configure', PUBLISH)
-        for mode in ('prepare', 'build', 'verify'):
-            self.assertIn('bash tools/ci/build_source_toolchain.sh ' + mode, PUBLISH)
+        self.assertNotIn('build_source_toolchain.sh', PUBLISH)
+        self.assertIn('actions/download-artifact@', PUBLISH)
+        self.assertIn('tools/release/publish_toolchain.sh .ci/release', PUBLISH)
         self.assertIn('sha256_file "$profile"', SOURCE)
+        self.assertIn('submodules: true', CI)
 
     def test_smp_upstream_is_patch_free_and_bash32_safe(self):
         self.assertEqual(PROFILE['upstream'], 'https://github.com/tao3k/gerbil.git')
@@ -80,7 +82,6 @@ class SourceToolchainTests(unittest.TestCase):
         self.assertNotIn('multiple_vms=false', SOURCE)
         self.assertIn('(gerbil-runtime-smp?)', SOURCE)
         self.assertIn('gxi tools/ci/multiple_vm_globals.ss', CI)
-        self.assertIn('gxi tools/ci/multiple_vm_globals.ss', PUBLISH)
 
     def test_clang_is_rejected_before_checkout_or_build(self):
         with tempfile.TemporaryDirectory() as temp:

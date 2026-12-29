@@ -1,9 +1,6 @@
 name: Release Gerbil
 
 on:
-  schedule:
-    # Automatically sync tao3k/gerbil production (v0.19-staging-production) and release new revisions.
-    - cron: '0 */6 * * *'
   workflow_run:
     workflows: [CI]
     branches: [main]
@@ -15,17 +12,9 @@ on:
         default: both
         type: choice
         options: [both, linux-x86_64, darwin-aarch64]
-      sync_upstream:
-        description: Sync tools/toolchain/profile.json to the latest upstream production branch revision before releasing
-        default: true
-        type: boolean
-      upstream_ref:
-        description: Optional exact 40-hex Gerbil commit SHA (overrides branch HEAD when sync_upstream is enabled)
-        default: ""
-        type: string
       source_run_id:
-        description: Optional successful main CI run to distribute without rebuilding
-        default: ""
+        description: Required successful main CI run ID to distribute to GitHub Releases
+        required: true
         type: string
 
 permissions:
@@ -33,13 +22,12 @@ permissions:
   actions: read
 
 concurrency:
-  group: gerbil-release-${{ github.event.workflow_run.head_sha || github.ref }}-${{ inputs.platform || 'both' }}
+  group: gerbil-release-${{ github.event.workflow_run.head_sha || inputs.source_run_id }}-${{ inputs.platform || 'both' }}
   cancel-in-progress: false
 
 jobs:
   plan:
     if: >-
-      github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
@@ -50,122 +38,57 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       commit: ${{ steps.plan.outputs.commit }}
       source_run: ${{ steps.plan.outputs.source_run }}
-      should_release: ${{ steps.gate.outputs.should_release }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || 'main' }}
-          fetch-depth: 0
-      - id: sync
-        if: >-
-          github.event_name == 'schedule' ||
-          (github.event_name == 'workflow_dispatch' &&
-           inputs.sync_upstream &&
-           inputs.source_run_id == '')
+      - name: Resolve exact verified main CI commit
+        id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
-          UPSTREAM_REF: ${{ inputs.upstream_ref }}
+          EVENT_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id || inputs.source_run_id }}
         run: |
-          args=(--profile tools/toolchain/profile.json)
-          if [[ -n "${UPSTREAM_REF:-}" ]]; then
-            args+=(--gerbil-rev "$UPSTREAM_REF")
-          fi
-          python3 tools/release/sync_upstream_profile.py "${args[@]}"
-          if ! git diff --quiet -- tools/toolchain/profile.json; then
-            rev=$(jq -r .gerbilRevision tools/toolchain/profile.json)
-            gambit=$(jq -r .gambitRevision tools/toolchain/profile.json)
-            branch=$(jq -r .branch tools/toolchain/profile.json)
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add tools/toolchain/profile.json
-            git commit -m "chore(toolchain): sync ${branch} to ${rev:0:7} (gambit ${gambit:0:7})"
-            git push origin HEAD:main
-          fi
-      - id: gate
-        run: |
-          if [[ "${{ github.event_name }}" == "schedule" && "${{ steps.sync.outputs.changed }}" != "true" ]]; then
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-            echo "SCHEDULED-SYNC-NOOP (upstream production revision unchanged)"
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]] || { echo "Numeric passing main CI source_run_id required" >&2; exit 1; }
+          if [[ -n "${EVENT_HEAD_SHA:-}" ]]; then
+            commit="$EVENT_HEAD_SHA"
           else
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            commit=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${SOURCE_RUN}" --jq .head_sha)
           fi
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid CI head_sha: $commit" >&2; exit 1; }
+          printf 'commit=%s\nsource_run=%s\n' "$commit" "$SOURCE_RUN" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ steps.resolve.outputs.commit }}
       - id: plan
-        if: steps.gate.outputs.should_release == 'true'
         env:
           PLATFORM: ${{ inputs.platform || 'both' }}
-          UPSTREAM_REF: ${{ inputs.upstream_ref }}
-          SOURCE_RUN: ${{ github.event.workflow_run.id || inputs.source_run_id }}
+          SOURCE_RUN: ${{ steps.resolve.outputs.source_run }}
           GH_TOKEN: ${{ github.token }}
         run: bash tools/release/plan_publish.sh
 
   release:
     needs: plan
-    if: needs.plan.outputs.should_release == 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     name: Release (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 360
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: ${{ needs.plan.outputs.commit }}
-      - name: Install Linux dependencies
-        if: needs.plan.outputs.source_run == '' && runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends build-essential ca-certificates git jq libsqlite3-dev libssl-dev openssl pkg-config sqlite3 zlib1g-dev
-      - name: Set up Homebrew
-        if: needs.plan.outputs.source_run == '' && runner.os == 'macOS'
-        uses: Homebrew/actions/setup-homebrew@18fcb8e3e06b4247c676c506750dc95ea7226479
-      - name: Install macOS dependencies
-        if: needs.plan.outputs.source_run == '' && runner.os == 'macOS'
-        run: |
-          brew install gcc jq openssl@3 pkg-config sqlite zlib
-          echo "CC=$(command -v gcc-16)" >> "$GITHUB_ENV"
-          echo "CXX=$(command -v g++-16)" >> "$GITHUB_ENV"
-          echo "PKG_CONFIG_PATH=$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix sqlite)/lib/pkgconfig:$(brew --prefix zlib)/lib/pkgconfig" >> "$GITHUB_ENV"
-      - name: Download the exact validated CI capability
-        if: needs.plan.outputs.source_run != ''
+      - name: Download the exact CI-validated capability
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
           name: v19-source-${{ matrix.os }}
           run-id: ${{ needs.plan.outputs.source_run }}
           github-token: ${{ github.token }}
           path: .ci/release
-      - name: Configure isolated manual build directories
-        if: needs.plan.outputs.source_run == ''
-        run: |
-          echo "GERBIL_SOURCE_DIRECTORY=$RUNNER_TEMP/gerbil-ci-source" >> "$GITHUB_ENV"
-          echo "GERBIL_PREFIX=$RUNNER_TEMP/gerbil-ci-install" >> "$GITHUB_ENV"
-      - name: Prepare the shared source toolchain
-        if: needs.plan.outputs.source_run == ''
-        id: source
-        run: bash tools/ci/build_source_toolchain.sh prepare
-      - name: Restore the exact source toolchain
-        if: needs.plan.outputs.source_run == ''
-        id: source-cache
-        uses: actions/cache@v6
-        with:
-          path: ${{ env.GERBIL_PREFIX }}
-          key: gerbil-source-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.plan.outputs.commit }}-${{ steps.source.outputs.cache_identity }}
-      - name: Build through the shared interface
-        if: needs.plan.outputs.source_run == '' && steps.source-cache.outputs.cache-hit != 'true'
-        run: bash tools/ci/build_source_toolchain.sh build
-      - name: Verify and package the shared source capability
-        if: needs.plan.outputs.source_run == ''
-        run: |
-          bash tools/ci/build_source_toolchain.sh verify
-          source "$GERBIL_PREFIX/activate"
-          gxi tools/ci/multiple_vm_globals.ss
-          bash tools/release/package_toolchain.sh
-      - name: Publish or verify the immutable release
+      - name: Publish or verify the immutable GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_COMMIT: ${{ needs.plan.outputs.commit }}
         run: bash tools/release/publish_toolchain.sh .ci/release
-      - name: Sync Homebrew tap formula
+      - name: Open or update Homebrew tap PR for Darwin release
         if: matrix.platform == 'darwin-aarch64'
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -175,10 +98,12 @@ jobs:
             echo "HOMEBREW-SYNC-SKIPPED (HOMEBREW_TAP_TOKEN secret not configured)"
             exit 0
           fi
+          tap_repo="tao3k/homebrew-gerbil"
+          tap_branch="chore/sync-gerbil-v0.19"
           tap_dir="$RUNNER_TEMP/homebrew-gerbil"
           rm -rf "$tap_dir"
           git clone --branch main --depth 1 \
-            "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/tao3k/homebrew-gerbil.git" \
+            "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${tap_repo}.git" \
             "$tap_dir"
           python3 tools/release/sync_homebrew_formula.py \
             --release-dir .ci/release \
@@ -186,30 +111,20 @@ jobs:
             --repository "$GITHUB_REPOSITORY"
           if ! git -C "$tap_dir" diff --quiet -- Formula/gerbil-scheme@0.19.rb; then
             rev=$(jq -r .sourceRevision .ci/release/*.json)
+            tag=$(jq -r .releaseTag .ci/release/*.json)
+            title="feat(v0.19): update gerbil-scheme@0.19 to ${rev:0:7}"
+            body="Automated Darwin release sync from \`${GITHUB_REPOSITORY}\` release \`${tag}\`."
             git -C "$tap_dir" config user.name "github-actions[bot]"
             git -C "$tap_dir" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C "$tap_dir" checkout -B "$tap_branch"
             git -C "$tap_dir" add Formula/gerbil-scheme@0.19.rb
-            git -C "$tap_dir" commit -m "feat(v0.19): update gerbil-scheme@0.19 to ${rev:0:7}"
-            git -C "$tap_dir" push origin main
-          fi
-
-  sync-homebrew-submodule:
-    needs: [plan, release]
-    if: needs.plan.outputs.should_release == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          ref: main
-          submodules: true
-      - name: Sync homebrew submodule pointer if tap updated
-        run: |
-          git submodule update --remote homebrew
-          if ! git diff --quiet -- homebrew; then
-            tap_rev=$(git -C homebrew rev-parse --short HEAD)
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add homebrew
-            git commit -m "chore(homebrew): bump submodule to ${tap_rev}"
-            git push origin HEAD:main
+            git -C "$tap_dir" commit -m "$title"
+            git -C "$tap_dir" push --force-with-lease origin "HEAD:refs/heads/${tap_branch}"
+            GH_TOKEN="$HOMEBREW_TAP_TOKEN" gh pr list -R "$tap_repo" --state open --base main --head "$tap_branch" --json number -q '.[0].number' > "$RUNNER_TEMP/tap_pr"
+            existing_pr=$(cat "$RUNNER_TEMP/tap_pr")
+            if [[ -n "$existing_pr" ]]; then
+              GH_TOKEN="$HOMEBREW_TAP_TOKEN" gh pr edit -R "$tap_repo" "$existing_pr" --title "$title" --body "$body"
+            else
+              GH_TOKEN="$HOMEBREW_TAP_TOKEN" gh pr create -R "$tap_repo" --base main --head "$tap_branch" --title "$title" --body "$body"
+            fi
           fi

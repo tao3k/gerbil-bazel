@@ -248,14 +248,18 @@ stay unaffected.
   ```bash
   just homebrew-sync .ci/release
   ```
-- In CI, `.github/workflows/release.yml` (`Release Gerbil`) is the official
-  dual-platform release workflow. On a 6-hour schedule (and manual dispatch
-  with `sync_upstream=true`), it automatically checks `tao3k/gerbil`'s
-  `v0.19-staging-production` branch, updates `tools/toolchain/profile.json`
-  when a newer revision lands, builds and validates both `linux-x86_64` and
-  `darwin-aarch64` releases, publishes immutable GitHub Releases, updates
-  `tao3k/homebrew-gerbil`'s `Formula/gerbil-scheme@0.19.rb` (when
-  `HOMEBREW_TAP_TOKEN` is configured), and bumps the `homebrew/` submodule
-  pointer on `main`. Successful `CI` runs on `main` also trigger
-  `.github/workflows/release.yml` to distribute their exact validated artifacts
-  without rebuilding.
+- In CI, automated updates and releases follow a strict PR -> CI -> Release pipeline
+  (nothing ever pushes directly to `main`):
+  1. `.github/workflows/sync-upstream.yml` (`Sync Upstream Production`) checks
+     `tao3k/gerbil`'s `v0.19-staging-production` branch every 6 hours (or via
+     manual dispatch) and opens/updates a PR (`chore/sync-upstream-production`)
+     against `main` when a newer revision lands. Configure `AUTO_PR_TOKEN` if
+     you want automated PRs to immediately trigger PR `CI` checks.
+  2. `.github/workflows/ci.yml` (`CI`) builds, validates, and packages both
+     `linux-x86_64` and `darwin-aarch64` toolchains on every PR and `main` push.
+  3. `.github/workflows/release.yml` (`Release Gerbil`) runs **only** after
+     `CI` succeeds on `main` (or via manual dispatch referencing an exact
+     passing `main` `CI` `source_run_id`). It downloads the exact CI-validated
+     artifacts, publishes them to the GitHub Releases page, and opens/updates
+     a PR in `tao3k/homebrew-gerbil` for `Formula/gerbil-scheme@0.19.rb` when
+     `HOMEBREW_TAP_TOKEN` is configured.
