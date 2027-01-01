@@ -59,7 +59,9 @@ class SourceToolchainTests(unittest.TestCase):
 
     def test_multiple_vm_flag_and_artifact_checks(self):
         self.assertIn('.configure[], .platforms[$platform].configure[]', SOURCE)
-        self.assertIn('--enable-single-host=0', PROFILE['configure'])
+        self.assertIn('--enable-multiple-hosts', PROFILE['configure'])
+        self.assertNotIn('--enable-single-host=0', PROFILE['configure'])
+        self.assertNotIn('--enable-single-host', PROFILE['configure'])
         self.assertIn('--enable-inline-jumps', PROFILE['configure'])
         self.assertIn('--enable-multiple-vms', PROFILE['configure'])
         self.assertIn('--enable-multiple-threaded-vms', PROFILE['configure'])

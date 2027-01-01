@@ -2,11 +2,11 @@
   "schema": 1,
   "upstream": "https://github.com/tao3k/gerbil.git",
   "branch": "v0.19-staging-production",
-  "gerbilRevision": "505d92a6de04396a88678ece287320eb111a37e3",
+  "gerbilRevision": "9918abf86e6658fb03e7bdfc68558fcc4ea56082",
   "gambitRevision": "d3717aeafa8a70e34bf6928716fad8e3e3259e34",
   "configure": [
     "--enable-march=",
-    "--enable-single-host=0",
+    "--enable-multiple-hosts",
     "--enable-inline-jumps",
     "--enable-multiple-vms",
     "--enable-multiple-threaded-vms",
@@ -18,13 +18,13 @@
   "platforms": {
     "Darwin": {
       "capability": "darwin-aarch64",
-      "buildProfile": "gcc16-arm64-aot-tools-single-host-unlimited-smp-multiple-threaded-vms",
+      "buildProfile": "gcc16-arm64-aot-tools-multiple-hosts-smp-multiple-threaded-vms",
       "aotTools": true,
       "configure": []
     },
     "Linux": {
       "capability": "linux-x86_64",
-      "buildProfile": "portable-full-single-host-unlimited-smp-multiple-threaded-vms",
+      "buildProfile": "portable-full-multiple-hosts-smp-multiple-threaded-vms",
       "aotTools": false,
       "configure": []
     }
