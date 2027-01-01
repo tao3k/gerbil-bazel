@@ -2,7 +2,7 @@
   "schema": 1,
   "upstream": "https://github.com/tao3k/gerbil.git",
   "branch": "v0.19-staging-production",
-  "gerbilRevision": "bb7a610839627e1dc58fd8f3079577503cad5d79",
+  "gerbilRevision": "f71ada088cd8453c80ba127168850005ce2aba6b",
   "gambitRevision": "e22d952c91b1f201c9a3907b9c5bbf2578408100",
   "configure": [
     "--enable-march=",
