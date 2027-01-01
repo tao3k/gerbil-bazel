@@ -213,7 +213,7 @@ exit 99
         sha = 'ab' * 32
         tag = (
             f'gerbil-v0.19-{rev}-darwin-aarch64-'
-            f'gcc16-arm64-aot-tools-multiple-hosts-smp-multiple-threaded-vms-'
+            f'gcc16-arm64-aot-tools-preserve-none-smp-multiple-threaded-vms-'
             f'patch{patch[:12]}-build001122334455'
         )
         receipt_dir = self.directory / 'darwin-release'

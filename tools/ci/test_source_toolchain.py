@@ -59,9 +59,10 @@ class SourceToolchainTests(unittest.TestCase):
 
     def test_multiple_vm_flag_and_artifact_checks(self):
         self.assertIn('.configure[], .platforms[$platform].configure[]', SOURCE)
-        self.assertIn('--enable-multiple-hosts', PROFILE['configure'])
-        self.assertNotIn('--enable-single-host=0', PROFILE['configure'])
-        self.assertNotIn('--enable-single-host', PROFILE['configure'])
+        for avoided_host_flag in ('--enable-single-host=0', '--enable-single-host', '--enable-multiple-hosts'):
+            self.assertNotIn(avoided_host_flag, PROFILE['configure'])
+            self.assertNotIn(avoided_host_flag, PROFILE['platforms']['Darwin']['configure'])
+            self.assertNotIn(avoided_host_flag, PROFILE['platforms']['Linux']['configure'])
         self.assertIn('--enable-inline-jumps', PROFILE['configure'])
         self.assertIn('--enable-multiple-vms', PROFILE['configure'])
         self.assertIn('--enable-multiple-threaded-vms', PROFILE['configure'])
@@ -75,6 +76,10 @@ class SourceToolchainTests(unittest.TestCase):
             self.assertNotIn(avoided_flag, PROFILE['platforms']['Linux']['configure'])
         self.assertEqual(SOURCE.count("grep -Eq '^#define ___MULTIPLE_THREADED_VMS"), 2)
         self.assertEqual(SOURCE.count('END {exit !enabled}'), 2)
+        self.assertEqual(SOURCE.count("grep -Eq '^CONF_PRESERVE_NONE=1$'"), 2)
+        self.assertEqual(SOURCE.count("grep -Eq '^#define ___SINGLE_HOST"), 2)
+        self.assertIn('clang-19', CI)
+        self.assertIn('clang-19', PUBLISH)
         self.assertIn('multipleThreadedVms:true', SOURCE)
         self.assertIn('multipleVms:$multipleVms', SOURCE)
         self.assertEqual(SOURCE.count("grep -Eq '^#define ___MULTIPLE_VMS"), 2)
@@ -84,10 +89,10 @@ class SourceToolchainTests(unittest.TestCase):
         self.assertIn('gxi tools/ci/multiple_vm_globals.ss', CI)
         self.assertIn('gxi tools/ci/multiple_vm_globals.ss', PUBLISH)
 
-    def test_clang_is_rejected_before_checkout_or_build(self):
+    def test_unsupported_compiler_is_rejected_before_checkout_or_build(self):
         with tempfile.TemporaryDirectory() as temp:
-            compiler = Path(temp) / 'fake-clang'
-            compiler.write_text('#!/bin/sh\nprintf "#define __GNUC__ 4\\n#define __clang__ 1\\n"\n')
+            compiler = Path(temp) / 'fake-old-compiler'
+            compiler.write_text('#!/bin/sh\nprintf "#define __GNUC__ 13\\n#define __clang__ 1\\n#define __clang_major__ 17\\n"\n')
             compiler.chmod(0o755)
             env = os.environ.copy()
             env.update(CC=str(compiler), GERBIL_SOURCE_REVISION='1' * 40,
@@ -97,7 +102,7 @@ class SourceToolchainTests(unittest.TestCase):
             result = subprocess.run(['bash', str(SCRIPT), 'build'], env=env,
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn('requires GNU GCC, not clang', result.stderr)
+            self.assertIn('requires', result.stderr)
             self.assertFalse((Path(temp) / 'source').exists())
 
     def test_gambit_gate_uses_bootstrap_gsi_and_rejects_missing_artifacts(self):

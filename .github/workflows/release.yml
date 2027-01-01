@@ -115,7 +115,9 @@ jobs:
         if: needs.plan.outputs.source_run == '' && runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends build-essential ca-certificates git jq libsqlite3-dev libssl-dev openssl pkg-config sqlite3 zlib1g-dev
+          sudo apt-get install --yes --no-install-recommends build-essential ca-certificates clang-19 git jq libsqlite3-dev libssl-dev openssl pkg-config sqlite3 zlib1g-dev
+          echo "CC=$(command -v clang-19)" >> "$GITHUB_ENV"
+          echo "CXX=$(command -v clang++-19)" >> "$GITHUB_ENV"
       - name: Set up Homebrew
         if: needs.plan.outputs.source_run == '' && runner.os == 'macOS'
         uses: Homebrew/actions/setup-homebrew@18fcb8e3e06b4247c676c506750dc95ea7226479

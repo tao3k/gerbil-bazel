@@ -20,16 +20,27 @@ sha256_file() { shasum -a 256 "$1" | awk '{print $1}'; }
 compiler="${CC:-gcc}"
 compiler="$(command -v "$compiler")"
 macros="$("$compiler" -dM -E -x c /dev/null)"
-grep -q '__GNUC__' <<< "$macros"
-if grep -q '__clang__' <<< "$macros"; then
-  echo 'source CI requires GNU GCC, not clang' >&2
-  exit 1
-fi
 if [[ "$platform" == Darwin ]]; then
-  grep -Eq '^#define __GNUC__ 16$' <<< "$macros"
+  if grep -q '__clang__' <<< "$macros"; then
+    echo 'Darwin source CI requires GNU GCC 16+, not clang' >&2
+    exit 1
+  fi
+  if ! awk '/^#define __GNUC__ / {if ($3 >= 16) ok=1} END {exit !ok}' <<< "$macros"; then
+    echo 'Darwin source CI requires GNU GCC 16+ with preserve_none support' >&2
+    exit 1
+  fi
   cores="$(sysctl -n hw.physicalcpu)"
 else
   [[ "$platform" == Linux ]] || exit 1
+  if grep -q '__clang__' <<< "$macros"; then
+    if ! awk '/^#define __clang_major__ / {if ($3 >= 19) ok=1} END {exit !ok}' <<< "$macros"; then
+      echo 'Linux source CI requires LLVM Clang 19+ or GNU GCC 16+ with preserve_none support' >&2
+      exit 1
+    fi
+  elif ! awk '/^#define __GNUC__ / {if ($3 >= 16) ok=1} END {exit !ok}' <<< "$macros"; then
+    echo 'Linux source CI requires LLVM Clang 19+ or GNU GCC 16+ with preserve_none support' >&2
+    exit 1
+  fi
   cores="$(getconf _NPROCESSORS_ONLN)"
 fi
 [[ "$cores" =~ ^[1-9][0-9]*$ ]] || exit 1
@@ -54,6 +65,8 @@ verify() {
   grep -Eq '^#define ___MULTIPLE_VMS([[:space:]]|$)' "$GERBIL_HOME/include/gambit.h"
   grep -Eq '^#define ___MULTIPLE_THREADED_VMS([[:space:]]|$)' "$GERBIL_HOME/include/gambit.h"
   awk '/^#define ___MAX_PROCESSORS / {if ($3 > 1) enabled=1} END {exit !enabled}' "$GERBIL_HOME/include/gambit.h"
+  if grep -Eq '^#define ___SINGLE_HOST([[:space:]]|$)' "$GERBIL_HOME/include/gambit.h"; then exit 1; fi
+  grep -Eq '^CONF_PRESERVE_NONE=1$' "$GERBIL_HOME/bin/gambuild-C"
   mkdir -p "$root/.ci/receipts"
   cp "$GERBIL_PREFIX/ci-source-toolchain.json" "$root/.ci/receipts/source-toolchain.json"
 }
@@ -112,6 +125,8 @@ case "${1:-}" in
     grep -Eq '^#define ___MULTIPLE_VMS([[:space:]]|$)' src/gambit/include/gambit.h
     grep -Eq '^#define ___MULTIPLE_THREADED_VMS([[:space:]]|$)' src/gambit/include/gambit.h
     awk '/^#define ___MAX_PROCESSORS / {if ($3 > 1) enabled=1} END {exit !enabled}' src/gambit/include/gambit.h
+    if grep -Eq '^#define ___SINGLE_HOST([[:space:]]|$)' src/gambit/include/gambit.h; then exit 1; fi
+    grep -Eq '^CONF_PRESERVE_NONE=1$' src/gambit/bin/gambuild-C.unix
     for target in prepare gambit boot-gxi stage0 stage1 stdlib libgerbil lang tools; do
       printf 'BUILD %s (%s cores)\n' "$target" "$cores"
       GERBIL_BUILD_FLAGS="-j$cores" ./build.sh "$target"

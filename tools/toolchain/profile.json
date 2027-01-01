@@ -6,7 +6,6 @@
   "gambitRevision": "d3717aeafa8a70e34bf6928716fad8e3e3259e34",
   "configure": [
     "--enable-march=",
-    "--enable-multiple-hosts",
     "--enable-inline-jumps",
     "--enable-multiple-vms",
     "--enable-multiple-threaded-vms",
@@ -18,13 +17,13 @@
   "platforms": {
     "Darwin": {
       "capability": "darwin-aarch64",
-      "buildProfile": "gcc16-arm64-aot-tools-multiple-hosts-smp-multiple-threaded-vms",
+      "buildProfile": "gcc16-arm64-aot-tools-preserve-none-smp-multiple-threaded-vms",
       "aotTools": true,
       "configure": []
     },
     "Linux": {
       "capability": "linux-x86_64",
-      "buildProfile": "portable-full-multiple-hosts-smp-multiple-threaded-vms",
+      "buildProfile": "clang19-x86_64-portable-preserve-none-smp-multiple-threaded-vms",
       "aotTools": false,
       "configure": []
     }
